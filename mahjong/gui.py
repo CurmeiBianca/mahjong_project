@@ -191,17 +191,47 @@ class MahjongGUI:
         y2: int,
         is_removable: bool,
     ) -> None:
-        """Deseneaza marginea ingrosata doar pe laturile libere (jos / stanga)."""
+        """Deseneaza marginea ingrosata pe laturile libere (jos / stanga), unite in colt."""
         layer, row, col = coord
         has_bottom_neighbor = (layer, row + 1, col) in self.board.tiles_by_coord
         has_left_neighbor = (layer, row, col - 1) in self.board.tiles_by_coord
+
+        show_bottom = not has_bottom_neighbor
+        show_left = not has_left_neighbor
+        if not show_bottom and not show_left:
+            return
 
         bevel_fill = "#9aa89d" if is_removable else "#7d8580"
         bevel_outline = "#49544c" if is_removable else "#5d6460"
         # Grosimea muchiei 3D in pixeli
         thickness = 4
 
-        # Margine ingrosata jos daca nu exista piesa lipita imediat sub aceasta
+        # Cand ambele muchii (stanga si jos) sunt expuse, desenam un singur poligon continuu
+        # ca sa fie legate fara intrerupere in coltul stanga-jos
+        if show_bottom and show_left:
+            points = [
+                x1 - thickness,
+                y1,
+                x1,
+                y1,
+                x1,
+                y2,
+                x2,
+                y2,
+                x2,
+                y2 + thickness,
+                x1 - thickness,
+                y2 + thickness,
+            ]
+            self.canvas.create_polygon(
+                points,
+                fill=bevel_fill,
+                outline=bevel_outline,
+                width=1,
+            )
+            return
+
+        # Margine ingrosata doar jos 
         if not has_bottom_neighbor:
             self.canvas.create_rectangle(
                 x1,
@@ -213,7 +243,7 @@ class MahjongGUI:
                 width=1,
             )
 
-        # Margine ingrosata in stanga daca nu exista piesa lipita imediat la stanga
+        # Margine ingrosata doar in stanga 
         if not has_left_neighbor:
             self.canvas.create_rectangle(
                 x1 - thickness,
