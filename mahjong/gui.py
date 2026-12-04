@@ -232,7 +232,7 @@ class MahjongGUI:
             return
 
         # Margine ingrosata doar jos 
-        if not has_bottom_neighbor:
+        if show_bottom:
             self.canvas.create_rectangle(
                 x1,
                 y2,
@@ -244,7 +244,7 @@ class MahjongGUI:
             )
 
         # Margine ingrosata doar in stanga 
-        if not has_left_neighbor:
+        if show_left:
             self.canvas.create_rectangle(
                 x1 - thickness,
                 y1,
