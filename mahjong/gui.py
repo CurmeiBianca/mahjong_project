@@ -1,0 +1,295 @@
+"""Interfata grafica de baza in Tkinter pentru Mahjong Solitaire (Faza 2)."""
+
+from __future__ import annotations
+
+import tkinter as tk
+
+from mahjong.board import Board, Coord
+
+
+class MahjongGUI:
+    """Gestioneaza fereastra jocului, desenarea tablei si selectia pieselor.
+
+    Atribute:
+        root: Fereastra principala Tkinter.
+        board: Obiectul Board cu starea curenta a pieselor.
+        selected_coord: Coordonata piesei selectate momentan, sau None.
+        canvas: Zona grafica in care sunt desenate piesele.
+    """
+
+    # Dimensiuni de baza pentru desenarea unei piese si decalajul intre straturi
+    TILE_WIDTH = 56
+    TILE_HEIGHT = 68
+    TILE_GAP = 0
+    LAYER_OFFSET_X = 6
+    LAYER_OFFSET_Y = -6
+    BOARD_PAD_X = 95
+    BOARD_PAD_Y = 44
+
+    # Etichete scurte pentru categorii ca textul sa incapa usor pe piesa
+    SUIT_SHORT = {
+        "bamboo": "BAM",
+        "characters": "CHR",
+        "circles": "CIR",
+    }
+
+    # Culori discrete pentru categorii ca piesele sa fie mai usor de deosebit
+    SUIT_COLORS = {
+        "bamboo": "#1e8449",
+        "characters": "#922b21",
+        "circles": "#1f618d",
+    }
+
+    def __init__(self, root: tk.Tk, board: Board) -> None:
+        """Initializeaza interfata si deseneaza tabla initiala."""
+        self.root = root
+        self.board = board
+        self.selected_coord: Coord | None = None
+
+        self.root.title("Mahjong Solitaire - Faza 2")
+
+        # Bara superioara cu informatii simple pentru jucator
+        self.status_var = tk.StringVar(
+            value="Selecteaza doua piese libere cu acelasi tip."
+        )
+        status_label = tk.Label(
+            self.root,
+            textvariable=self.status_var,
+            font=("Segoe UI", 11),
+            pady=8,
+        )
+        status_label.pack()
+
+        # Zona principala de desenare a pieselor
+        self.canvas = tk.Canvas(
+            self.root,
+            width=780,
+            height=520,
+            bg="#1f4e3d",
+            highlightthickness=0,
+        )
+        self.canvas.pack(padx=12, pady=12)
+
+        # Leg clicul stanga de metoda care identifica piesa apasata
+        self.canvas.bind("<Button-1>", self.on_canvas_click)
+
+        self.redraw()
+
+    def _layer_bounds(self, layer: int) -> tuple[int, int, int, int]:
+        """Returneaza (min_row, max_row, min_col, max_col) pentru un strat."""
+        coords = [c for c in self.board.tiles_by_coord if c[0] == layer]
+        if not coords:
+            return (0, 0, 0, 0)
+        rows = [c[1] for c in coords]
+        cols = [c[2] for c in coords]
+        return (min(rows), max(rows), min(cols), max(cols))
+
+    def coord_to_box(self, coord: Coord) -> tuple[int, int, int, int]:
+        """Converteste coordonata (strat, rand, coloana) in dreptunghi pe canvas."""
+        layer, row, col = coord
+        base_min_r, base_max_r, base_min_c, base_max_c = self._layer_bounds(0)
+        cur_min_r, cur_max_r, cur_min_c, cur_max_c = self._layer_bounds(layer)
+
+        base_cols = max(1, base_max_c - base_min_c + 1)
+        base_rows = max(1, base_max_r - base_min_r + 1)
+        cur_cols = max(1, cur_max_c - cur_min_c + 1)
+        cur_rows = max(1, cur_max_r - cur_min_r + 1)
+
+        # Centreaza stratul curent pe mijlocul stratului 0 + aplica decalajul de treapta
+        center_offset_x = ((base_cols - cur_cols) * self.TILE_WIDTH) // 2
+        center_offset_y = ((base_rows - cur_rows) * self.TILE_HEIGHT) // 2
+
+        x1 = (
+            self.BOARD_PAD_X
+            + (col - cur_min_c) * (self.TILE_WIDTH + self.TILE_GAP)
+            + center_offset_x
+            + layer * self.LAYER_OFFSET_X
+        )
+        y1 = (
+            self.BOARD_PAD_Y
+            + (row - cur_min_r) * (self.TILE_HEIGHT + self.TILE_GAP)
+            + center_offset_y
+            + layer * self.LAYER_OFFSET_Y
+        )
+        x2 = x1 + self.TILE_WIDTH
+        y2 = y1 + self.TILE_HEIGHT
+        return (x1, y1, x2, y2)
+
+    def find_clicked_coord(self, event_x: int, event_y: int) -> Coord | None:
+        """Gaseste piesa de sus aflata la pozitia (event_x, event_y) din canvas.
+
+        Parcurgem de la stratul cel mai de sus spre baza, astfel incat daca
+        piesele se suprapun vizual, sa alegem piesa vizibila de deasupra.
+        """
+        sorted_coords = sorted(
+            self.board.tiles_by_coord.keys(),
+            key=lambda c: (c[0], c[1], c[2]),
+            reverse=True,
+        )
+        for coord in sorted_coords:
+            x1, y1, x2, y2 = self.coord_to_box(coord)
+            if x1 <= event_x <= x2 and y1 <= event_y <= y2:
+                return coord
+        return None
+
+    def on_canvas_click(self, event: tk.Event) -> None:
+        """Trateaza selectia pieselor si eliminarea perechilor valide."""
+        clicked = self.find_clicked_coord(event.x, event.y)
+        if clicked is None:
+            return
+
+        # Piesele blocate nu pot fi selectate
+        if not self.board.is_removable(clicked):
+            self.status_var.set("Piesa este blocata (acoperita sau prinsa lateral).")
+            return
+
+        # Daca nu avem nicio piesa selectata, o alegem pe aceasta
+        if self.selected_coord is None:
+            self.selected_coord = clicked
+            self.status_var.set("Piesa selectata. Alege o pereche libera identica.")
+            self.redraw()
+            return
+
+        # Daca dam click pe aceeasi piesa, o deselectam
+        if self.selected_coord == clicked:
+            self.selected_coord = None
+            self.status_var.set("Selectie anulata.")
+            self.redraw()
+            return
+
+        # Verificam daca cele doua piese selectate formeaza o pereche valida
+        first_coord = self.selected_coord
+        if self.board.can_match_pair(first_coord, clicked):
+            del self.board.tiles_by_coord[first_coord]
+            del self.board.tiles_by_coord[clicked]
+            self.selected_coord = None
+            self.status_var.set(
+                f"Pereche eliminata! Piese ramase: {len(self.board.tiles_by_coord)}."
+            )
+        else:
+            # Mutam selectia pe noua piesa libera apasata
+            self.selected_coord = clicked
+            self.status_var.set(
+                "Nu formeaza o pereche valida. Am selectat noua piesa."
+            )
+
+        self.redraw()
+
+    def _draw_exposed_bevel(
+        self,
+        coord: Coord,
+        x1: int,
+        y1: int,
+        x2: int,
+        y2: int,
+        is_removable: bool,
+    ) -> None:
+        """Deseneaza marginea ingrosata doar pe laturile libere (jos / stanga)."""
+        layer, row, col = coord
+        has_bottom_neighbor = (layer, row + 1, col) in self.board.tiles_by_coord
+        has_left_neighbor = (layer, row, col - 1) in self.board.tiles_by_coord
+
+        bevel_fill = "#9aa89d" if is_removable else "#7d8580"
+        bevel_outline = "#49544c" if is_removable else "#5d6460"
+        # Grosimea muchiei 3D in pixeli
+        thickness = 4
+
+        # Margine ingrosata jos daca nu exista piesa lipita imediat sub aceasta
+        if not has_bottom_neighbor:
+            self.canvas.create_rectangle(
+                x1,
+                y2,
+                x2,
+                y2 + thickness,
+                fill=bevel_fill,
+                outline=bevel_outline,
+                width=1,
+            )
+
+        # Margine ingrosata in stanga daca nu exista piesa lipita imediat la stanga
+        if not has_left_neighbor:
+            self.canvas.create_rectangle(
+                x1 - thickness,
+                y1,
+                x1,
+                y2,
+                fill=bevel_fill,
+                outline=bevel_outline,
+                width=1,
+            )
+
+    def redraw(self) -> None:
+        """Sterge si redeseneaza toate piesele de pe tabla in ordinea straturilor."""
+        self.canvas.delete("all")
+        removable_set = set(self.board.get_removable_coords())
+
+        # Desenam de la stratul 0 spre straturile superioare 
+        # (si de la dreapta la stanga pe acelasi rand, ca muchia stanga expusa sa ramana vizibila)
+        ordered_coords = sorted(
+            self.board.tiles_by_coord.keys(),
+            key=lambda c: (c[0], c[1], -c[2]),
+        )
+
+        for coord in ordered_coords:
+            tile = self.board.tiles_by_coord[coord]
+            x1, y1, x2, y2 = self.coord_to_box(coord)
+
+            is_selected = coord == self.selected_coord
+            is_removable = coord in removable_set
+
+            fill_color = "#fffdf7" if is_removable else "#d8d4c8"
+            if is_selected:
+                outline_color = "#e67e22"
+                outline_width = 3
+            elif is_removable:
+                outline_color = "#1e8449"
+                outline_width = 2
+            else:
+                outline_color = "#7f8c8d"
+                outline_width = 1
+
+            # Margine ingrosata doar pe laturile libere (jos / stanga)
+            self._draw_exposed_bevel(coord, x1, y1, x2, y2, is_removable)
+
+            self.canvas.create_rectangle(
+                x1,
+                y1,
+                x2,
+                y2,
+                fill=fill_color,
+                outline=outline_color,
+                width=outline_width,
+            )
+
+            # Eticheta mica cu numarul stratului (L0, L1, L2) in coltul din stanga-sus
+            self.canvas.create_text(
+                x1 + 12,
+                y1 + 10,
+                text=f"L{coord[0]}",
+                font=("Segoe UI", 8),
+                fill="#666666",
+            )
+
+            # Pregatim eticheta a categoriei, culoarea si centrul piesei
+            short_suit = self.SUIT_SHORT.get(tile.suit, tile.suit[:3].upper())
+            suit_color = self.SUIT_COLORS.get(tile.suit, "#2c3e50")
+            center_x = (x1 + x2) // 2
+            center_y = (y1 + y2) // 2
+
+            # Desenam categoria piesei in partea de sus a centrului
+            self.canvas.create_text(
+                center_x,
+                center_y - 8,
+                text=short_suit,
+                font=("Segoe UI", 9, "bold"),
+                fill=suit_color,
+            )
+
+            # Desenam valoarea piesei sub categorie
+            self.canvas.create_text(
+                center_x,
+                center_y + 11,
+                text=tile.value,
+                font=("Segoe UI", 14, "bold"),
+                fill="#111111",
+            )
