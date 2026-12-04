@@ -17,14 +17,21 @@ class MahjongGUI:
         canvas: Zona grafica in care sunt desenate piesele.
     """
 
-    # Dimensiuni de baza pentru desenarea unei piese si decalajul intre straturi
+    # Dimensiuni de baza ale unei piese (fara spatiu intre piese pe acelasi strat)
     TILE_WIDTH = 56
     TILE_HEIGHT = 68
     TILE_GAP = 0
+
+    # Decalaj in trepte intre straturi (dreapta si usor in sus pentru efectul de piramida)
     LAYER_OFFSET_X = 6
     LAYER_OFFSET_Y = -6
-    BOARD_PAD_X = 95
-    BOARD_PAD_Y = 44
+
+    # Centrare pe canvas-ul de 780 x 520 pornind de la baza L0 (10 x 6 piese)
+    # latime baza: 10 * 56 = 560 px (+4 px muchie) -> (780 - 564) / 2 aproximativ 108 px
+    # inaltime baza: 6 * 68 = 408 px (+4 px muchie) -> (520 - 412) / 2 aproximativ 54 px, 
+    #       usor ajustat la 58 px ca sa compensez urcarea straturilor superioare
+    BOARD_PAD_X = 108
+    BOARD_PAD_Y = 58
 
     # Etichete scurte pentru categorii ca textul sa incapa usor pe piesa
     SUIT_SHORT = {
