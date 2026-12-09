@@ -5,6 +5,7 @@ from __future__ import annotations
 import tkinter as tk
 
 from mahjong.board import Board, Coord
+from mahjong.models import Tile
 
 
 class MahjongGUI:
@@ -17,34 +18,39 @@ class MahjongGUI:
         canvas: Zona grafica in care sunt desenate piesele.
     """
 
-    # Dimensiuni de baza ale unei piese (fara spatiu intre piese pe acelasi strat)
-    TILE_WIDTH = 56
-    TILE_HEIGHT = 68
-    TILE_GAP = 0
+    # Dimensiuni echilibrate + spatiu de 1 px intre piese pentru lizibilitate
+    TILE_WIDTH = 52
+    TILE_HEIGHT = 56
+    TILE_GAP = 1
 
     # Decalaj in trepte intre straturi (dreapta si usor in sus pentru efectul de piramida)
     LAYER_OFFSET_X = 6
     LAYER_OFFSET_Y = -6
 
-    # Centrare pe canvas-ul de 780 x 520 pornind de la baza L0 (10 x 6 piese)
-    # latime baza: 10 * 56 = 560 px (+4 px muchie) -> (780 - 564) / 2 aproximativ 108 px
-    # inaltime baza: 6 * 68 = 408 px (+4 px muchie) -> (520 - 412) / 2 aproximativ 54 px, 
-    #       usor ajustat la 58 px ca sa compensez urcarea straturilor superioare
-    BOARD_PAD_X = 108
-    BOARD_PAD_Y = 58
+    # Centrare mai aerisita pe canvas-ul de 780 x 560 pornind de la baza L0 (10 x 8 piese)
+    BOARD_PAD_X = 120
+    BOARD_PAD_Y = 54
 
-    # Etichete scurte pentru categorii ca textul sa incapa usor pe piesa
+    # Etichete scurte extinse si la Vanturi, Dragoni, Flori si Sezoane
     SUIT_SHORT = {
         "bamboo": "BAM",
         "characters": "CHR",
         "circles": "CIR",
+        "wind": "WND",
+        "dragon": "DRG",
+        "flower": "FLW",
+        "season": "SEA",
     }
 
-    # Culori discrete pentru categorii ca piesele sa fie mai usor de deosebit
+    # Culori discrete pentru toate categoriile din setul de 144 de piese
     SUIT_COLORS = {
         "bamboo": "#1e8449",
         "characters": "#922b21",
         "circles": "#1f618d",
+        "wind": "#6c3483",
+        "dragon": "#b9770e",
+        "flower": "#ad1457",
+        "season": "#00695c",
     }
 
     def __init__(self, root: tk.Tk, board: Board) -> None:
@@ -53,11 +59,12 @@ class MahjongGUI:
         self.board = board
         self.selected_coord: Coord | None = None
 
-        self.root.title("Mahjong Solitaire - Faza 2")
+        self.root.title("Mahjong Solitaire")
 
         # Bara superioara cu informatii simple pentru jucator
+        # Formularea include perechile compatibile (ex. Flori / Sezoane)
         self.status_var = tk.StringVar(
-            value="Selecteaza doua piese libere cu acelasi tip."
+            value="Selecteaza doua piese libere compatibile."
         )
         status_label = tk.Label(
             self.root,
@@ -67,11 +74,11 @@ class MahjongGUI:
         )
         status_label.pack()
 
-        # Zona principala de desenare a pieselor
+        # Canvas de 780 x 560 pentru incadrare mai aerisita sus si jos
         self.canvas = tk.Canvas(
             self.root,
             width=780,
-            height=520,
+            height=560,
             bg="#1f4e3d",
             highlightthickness=0,
         )
@@ -81,6 +88,26 @@ class MahjongGUI:
         self.canvas.bind("<Button-1>", self.on_canvas_click)
 
         self.redraw()
+
+    def _has_any_valid_move(self) -> bool:
+        """Verifica daca exista cel putin o pereche de piese libere compatibile."""
+        removable = self.board.get_removable_coords()
+        for i, coord_a in enumerate(removable):
+            for coord_b in removable[i + 1 :]:
+                if self.board.can_match_pair(coord_a, coord_b):
+                    return True
+        return False
+
+    # Formateaza valorile lungi (vanturi/dragoni) si piesele bonus (flori/sezoane)
+    def _format_tile_value(self, tile: Tile) -> str:
+        """Formateaza valoarea unei piese astfel incat sa incapa clar pe dreptunghi."""
+        if tile.suit in ("wind", "dragon"):
+            return tile.value[:1].upper()
+        if tile.suit == "flower":
+            return f"F{tile.value}"
+        if tile.suit == "season":
+            return f"S{tile.value}"
+        return tile.value
 
     def _layer_bounds(self, layer: int) -> tuple[int, int, int, int]:
         """Returneaza (min_row, max_row, min_col, max_col) pentru un strat."""
@@ -153,7 +180,8 @@ class MahjongGUI:
         # Daca nu avem nicio piesa selectata, o alegem pe aceasta
         if self.selected_coord is None:
             self.selected_coord = clicked
-            self.status_var.set("Piesa selectata. Alege o pereche libera identica.")
+            # Mesaj actualizat pentru perechi compatibile
+            self.status_var.set("Piesa selectata. Alege o pereche libera compatibila.")
             self.redraw()
             return
 
@@ -170,9 +198,21 @@ class MahjongGUI:
             del self.board.tiles_by_coord[first_coord]
             del self.board.tiles_by_coord[clicked]
             self.selected_coord = None
-            self.status_var.set(
-                f"Pereche eliminata! Piese ramase: {len(self.board.tiles_by_coord)}."
-            )
+            # Mesaj explicit de victorie cand raman 0 piese din 144
+            remaining = len(self.board.tiles_by_coord)
+            if remaining == 0:
+                self.status_var.set(
+                    "Victorie! Ai eliminat toate cele 144 de piese de pe tabla."
+                )
+            elif not self._has_any_valid_move():
+                # Semnalizam cand raman piese, dar nu mai exista mutari valide
+                self.status_var.set(
+                    f"Pereche eliminata! Piese ramase: {remaining} - nu mai sunt mutari valide."
+                )
+            else:
+                self.status_var.set(
+                    f"Pereche eliminata! Piese ramase: {remaining}."
+                )
         else:
             # Mutam selectia pe noua piesa libera apasata
             self.selected_coord = clicked
@@ -181,6 +221,7 @@ class MahjongGUI:
             )
 
         self.redraw()
+        self.canvas.update_idletasks()
 
     def _draw_exposed_bevel(
         self,
@@ -307,18 +348,19 @@ class MahjongGUI:
                 fill="#666666",
             )
 
-            # Pregatim eticheta a categoriei, culoarea si centrul piesei
+            # Folosim valoarea formatata si dimensiuni de font potrivite piesei
             short_suit = self.SUIT_SHORT.get(tile.suit, tile.suit[:3].upper())
             suit_color = self.SUIT_COLORS.get(tile.suit, "#2c3e50")
+            display_value = self._format_tile_value(tile)
             center_x = (x1 + x2) // 2
             center_y = (y1 + y2) // 2
 
-            # Desenam categoria piesei in partea de sus a centrului
+            # Desenam categoria piesei dessupra centrului
             self.canvas.create_text(
                 center_x,
-                center_y - 8,
+                center_y - 6,
                 text=short_suit,
-                font=("Segoe UI", 9, "bold"),
+                font=("Segoe UI", 8, "bold"),
                 fill=suit_color,
             )
 
@@ -326,7 +368,7 @@ class MahjongGUI:
             self.canvas.create_text(
                 center_x,
                 center_y + 11,
-                text=tile.value,
-                font=("Segoe UI", 14, "bold"),
+                text=display_value,
+                font=("Segoe UI", 12, "bold"),
                 fill="#111111",
             )

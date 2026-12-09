@@ -23,29 +23,22 @@ class Board:
 
     @classmethod
     def create_default(cls, seed: int | None = None) -> Board:
-        """Creeaza o tabla pe 3 straturi (104 pozitii) populate cu piese amestecate.
-
-        Args:
-            seed: Valoare optionala pentru generare repetabila a tablei.
-
-        Returns:
-            O instanta Board gata de folosit.
-        """
+        """Creeaza o tabla standard de 144 de piese pe 3 straturi suprapuse."""
         coords: list[Coord] = []
 
-        # Stratul 0 (baza): 6 randuri x 10 coloane = 60 pozitii
-        for row in range(6):
+        # Stratul 0 (baza): 8 randuri x 10 coloane = 80 pozitii
+        for row in range(8):
             for col in range(10):
                 coords.append((0, row, col))
 
-        # Stratul 1 (mijloc): 4 randuri x 8 coloane = 32 pozitii (1 rand/coloana contur pe L0)
-        for row in range(1, 5):
+        # Stratul 1 (mijloc): 6 randuri x 8 coloane = 48 pozitii (margine de o piesa)
+        for row in range(1, 7):
             for col in range(1, 9):
                 coords.append((1, row, col))
 
-        # Stratul 2 (varf): 2 randuri x 6 coloane = 12 pozitii (1 rand/coloana contur pe L1)
-        for row in range(2, 4):
-            for col in range(2, 8):
+        # Stratul 2 (varf): 4 randuri x 4 coloane = 16 pozitii
+        for row in range(2, 6):
+            for col in range(3, 7):
                 coords.append((2, row, col))
 
         tiles = create_shuffled_tiles(seed=seed)
