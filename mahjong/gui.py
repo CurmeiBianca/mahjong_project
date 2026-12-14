@@ -1,9 +1,13 @@
-"""Interfata grafica de baza in Tkinter pentru Mahjong Solitaire (Faza 2)."""
+"""Interfata grafica de baza in Tkinter pentru Mahjong Solitaire."""
 
 from __future__ import annotations
 
 # Folosit pentru salvarea snapshot-urilor de tabla in istoricul de Undo
 import copy
+
+# Folosit pentru amestecarea pieselor ramase la actiunea Shuffle
+import random
+
 import tkinter as tk
 
 from mahjong.board import Board, Coord
@@ -101,6 +105,16 @@ class MahjongGUI:
             width=10,
         )
         self.restart_btn.pack(side=tk.LEFT, padx=6)
+
+        # Buton Shuffle activ doar cand exista cel putin doua piese si jocul este blocat
+        self.shuffle_btn = tk.Button(
+            controls_frame,
+            text="Shuffle",
+            command=self.shuffle_tiles,
+            state=tk.DISABLED,
+            width=10,
+        )
+        self.shuffle_btn.pack(side=tk.LEFT, padx=6)
 
         # Canvas de 780 x 560 pentru incadrare mai aerisita sus si jos
         self.canvas = tk.Canvas(
@@ -229,21 +243,9 @@ class MahjongGUI:
             del self.board.tiles_by_coord[first_coord]
             del self.board.tiles_by_coord[clicked]
             self.selected_coord = None
-            # Mesaj explicit de victorie cand raman 0 piese din 144
-            remaining = len(self.board.tiles_by_coord)
-            if remaining == 0:
-                self.status_var.set(
-                    "Victorie! Ai eliminat toate cele 144 de piese de pe tabla."
-                )
-            elif not self._has_any_valid_move():
-                # Semnalizam cand raman piese, dar nu mai exista mutari valide
-                self.status_var.set(
-                    f"Pereche eliminata! Piese ramase: {remaining} - nu mai sunt mutari valide."
-                )
-            else:
-                self.status_var.set(
-                    f"Pereche eliminata! Piese ramase: {remaining}."
-                )
+
+            # Actualizam starea jocului (victorie, blocaj fara mutari sau piese ramase)
+            self._update_stalemate_status("Pereche eliminata!")
         else:
             # Mutam selectia pe noua piesa libera apasata
             self.selected_coord = clicked
@@ -329,10 +331,20 @@ class MahjongGUI:
 
     def redraw(self) -> None:
         """Sterge si redeseneaza toate piesele de pe tabla in ordinea straturilor."""
-        # Sincronizam starea butonului Undo cu disponibilitatea istoricului
+        # Sincronizam starea butonului Undo cu disponibilitatea istoricului de perechi
         if hasattr(self, "undo_btn"):
             self.undo_btn.config(
                 state=tk.NORMAL if self.history else tk.DISABLED
+            )
+
+        # Activam Shuffle doar cand raman >= 2 piese si nu mai exista nicio mutare valida
+        if hasattr(self, "shuffle_btn"):
+            is_stalled = (
+                len(self.board.tiles_by_coord) >= 2
+                and not self._has_any_valid_move()
+            )
+            self.shuffle_btn.config(
+                state=tk.NORMAL if is_stalled else tk.DISABLED
             )
         
         self.canvas.delete("all")
@@ -417,11 +429,10 @@ class MahjongGUI:
             self.status_var.set("Nu exista mutari de anulat")
             return
 
-        # Restauram ultima stare a tablei si resetam selectia activa
+        # Restauram ultima stare a tablei, resetam selectia si verificam mutarile
         self.board.tiles_by_coord = self.history.pop()
         self.selected_coord = None
-        remaining = len(self.board.tiles_by_coord)
-        self.status_var.set(f"Mutare anulata. Piese ramase: {remaining}")
+        self._update_stalemate_status("Mutare anulata.")
         self.redraw()
         self.canvas.update_idletasks()
 
@@ -432,5 +443,49 @@ class MahjongGUI:
         self.selected_coord = None
         self.history.clear()
         self.status_var.set("Joc repornit. Selecteaza doua piese libere compatibile")
+        self.redraw()
+        self.canvas.update_idletasks()
+
+    def _update_stalemate_status(self, prefix: str = "") -> None:
+        """Actualizam mesajul de stare in functie de piesele ramase si mutarile posibile."""
+        remaining = len(self.board.tiles_by_coord)
+        if remaining == 0:
+            self.status_var.set(
+                "Victorie! Ai eliminat toate cele 144 de piese de pe tabla"
+            )
+            return
+
+        if not self._has_any_valid_move():
+            # Semnalizam explicit blocajul cand mai exista piese, dar nicio pereche libera compatibila
+            msg = f"Blocaj! Piese ramase: {remaining} - nu mai sunt mutari valide. Foloseste Shuffle, Undo sau Restart"
+            self.status_var.set(f"{prefix} {msg}".strip())
+            return
+
+        if prefix:
+            self.status_var.set(f"{prefix} Piese ramase: {remaining}")
+
+    def shuffle_tiles(self) -> None:
+        """Amesteca piesele ramase pe coordonatele ocupate in prezent."""
+        coords = list(self.board.tiles_by_coord.keys())
+        if len(coords) < 2:
+            self.status_var.set("Nu sunt suficiente piese pentru Shuffle")
+            return
+
+        # Dupa Shuffle, starea tablei se schimba; resetam istoricul pana la urmatoarea eliminare
+        self.history.clear()
+
+        # Nu adaugam in self.history: Undo ramane destinat exclusiv eliminarii de perechi
+        original_tiles = list(self.board.tiles_by_coord.values())
+        shuffled_tiles = original_tiles[:]
+
+        # Incercam mai multe amestecari pentru a obtine cel putin o mutare valida
+        for _ in range(25):
+            random.shuffle(shuffled_tiles)
+            self.board.tiles_by_coord = dict(zip(coords, shuffled_tiles))
+            if self._has_any_valid_move():
+                break
+
+        self.selected_coord = None
+        self._update_stalemate_status("Piese amestacate!")
         self.redraw()
         self.canvas.update_idletasks()
