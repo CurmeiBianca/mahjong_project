@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+# Folosit pentru salvarea snapshot-urilor de tabla in istoricul de Undo
+import copy
 import tkinter as tk
 
 from mahjong.board import Board, Coord
@@ -59,6 +61,9 @@ class MahjongGUI:
         self.board = board
         self.selected_coord: Coord | None = None
 
+        # Istoricul cu starile anterioare ale tablei pentru Undo
+        self.history: list[dict[Coord, Tile]] = []
+
         self.root.title("Mahjong Solitaire")
 
         # Bara superioara cu informatii simple pentru jucator
@@ -73,6 +78,29 @@ class MahjongGUI:
             pady=8,
         )
         status_label.pack()
+
+        # Bara de controale pentru actiunile din Faza 3 (Undo / Restart)
+        controls_frame = tk.Frame(self.root)
+        controls_frame.pack(pady=(0, 4))
+
+        # Buton Undo (activ doar cand exista cel putin o mutare salvata)
+        self.undo_btn = tk.Button(
+            controls_frame,
+            text="Undo",
+            command=self.undo_move,
+            state=tk.DISABLED,
+            width=10,
+        )
+        self.undo_btn.pack(side=tk.LEFT, padx=6)
+
+        # Buton Restart pentru reinitializarea tablei
+        self.restart_btn = tk.Button(
+            controls_frame,
+            text="Restart",
+            command=self.restart_game,
+            width=10,
+        )
+        self.restart_btn.pack(side=tk.LEFT, padx=6)
 
         # Canvas de 780 x 560 pentru incadrare mai aerisita sus si jos
         self.canvas = tk.Canvas(
@@ -195,6 +223,9 @@ class MahjongGUI:
         # Verificam daca cele doua piese selectate formeaza o pereche valida
         first_coord = self.selected_coord
         if self.board.can_match_pair(first_coord, clicked):
+            # Salvam starea tablei inaintea de eliminare pentru a putea face Undo
+            self.history.append(copy.deepcopy(self.board.tiles_by_coord))
+
             del self.board.tiles_by_coord[first_coord]
             del self.board.tiles_by_coord[clicked]
             self.selected_coord = None
@@ -298,6 +329,12 @@ class MahjongGUI:
 
     def redraw(self) -> None:
         """Sterge si redeseneaza toate piesele de pe tabla in ordinea straturilor."""
+        # Sincronizam starea butonului Undo cu disponibilitatea istoricului
+        if hasattr(self, "undo_btn"):
+            self.undo_btn.config(
+                state=tk.NORMAL if self.history else tk.DISABLED
+            )
+        
         self.canvas.delete("all")
         removable_set = set(self.board.get_removable_coords())
 
@@ -372,3 +409,28 @@ class MahjongGUI:
                 font=("Segoe UI", 12, "bold"),
                 fill="#111111",
             )
+
+    def undo_move(self) -> None:
+        """Revine cu o mutare inapoi, daca exista istoric."""
+        # Verificam daca mai exista stari salvate in istoric
+        if not self.history:
+            self.status_var.set("Nu exista mutari de anulat")
+            return
+
+        # Restauram ultima stare a tablei si resetam selectia activa
+        self.board.tiles_by_coord = self.history.pop()
+        self.selected_coord = None
+        remaining = len(self.board.tiles_by_coord)
+        self.status_var.set(f"Mutare anulata. Piese ramase: {remaining}")
+        self.redraw()
+        self.canvas.update_idletasks()
+
+    def restart_game(self) -> None:
+        """Reseteaza tabla la o configuratie noua de 144 de piese."""
+        # Reinitializam tabla, selectia si istoricul de mutari
+        self.board = Board.create_default()
+        self.selected_coord = None
+        self.history.clear()
+        self.status_var.set("Joc repornit. Selecteaza doua piese libere compatibile")
+        self.redraw()
+        self.canvas.update_idletasks()
