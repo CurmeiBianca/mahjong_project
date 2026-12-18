@@ -6,7 +6,12 @@ from pathlib import Path
 import tkinter as tk
 
 from mahjong.board import Board, Coord
-from mahjong.game_session import GameSession
+from mahjong.game_session import (
+    GameSession,
+    STATE_DEFEAT,
+    STATE_IN_PROGRESS,
+    STATE_VICTORY,
+)
 from mahjong.models import Tile
 
 
@@ -55,6 +60,13 @@ class MahjongGUI:
         "season": "#00695c",
     }
 
+    # Etichete lizibile pentru starile expuse de GameSession
+    STATE_LABELS = {
+        STATE_IN_PROGRESS: "In desfasurare",
+        STATE_VICTORY: "Victorie",
+        STATE_DEFEAT: "Infrangere",
+    }
+
     def __init__(self, root: tk.Tk, board: Board) -> None:
         """Initializeaza interfata si deseneaza tabla initiala."""
         self.root = root
@@ -63,7 +75,7 @@ class MahjongGUI:
 
         self.root.title("Mahjong Solitaire")
 
-        # Bara superioara cu informatii simple pentru jucator
+        # Bara superioara cu mesaje de ghidare si stare pentru jucator
         self.status_var = tk.StringVar(value=self.session.status_message)
         status_label = tk.Label(
             self.root,
@@ -134,7 +146,7 @@ class MahjongGUI:
         )
         self.hint_btn.pack(side=tk.LEFT, padx=6)
 
-        # Canvas de 780 x 560 pentru incadrare mai aerisita sus si jos
+        # Canvas principal unde se deseneaza tabla pe straturi
         self.canvas = tk.Canvas(
             self.root,
             width=780,
@@ -197,6 +209,7 @@ class MahjongGUI:
         cur_cols = max(1, cur_max_c - cur_min_c + 1)
         cur_rows = max(1, cur_max_r - cur_min_r + 1)
 
+        # Centram straturile superioare fata de baza L0
         center_offset_x = ((base_cols - cur_cols) * self.TILE_WIDTH) // 2
         center_offset_y = ((base_rows - cur_rows) * self.TILE_HEIGHT) // 2
 
@@ -216,6 +229,8 @@ class MahjongGUI:
 
     def find_clicked_coord(self, event_x: int, event_y: int) -> Coord | None:
         """Gaseste piesa de sus aflata la pozitia (event_x, event_y) din canvas."""
+
+        # Verificam de la stratul cel mai de sus spre baza pentru a prinde piesa vizibila
         sorted_coords = sorted(
             self.board.tiles_by_coord.keys(),
             key=lambda c: (c[0], c[1], c[2]),
@@ -229,6 +244,12 @@ class MahjongGUI:
 
     def on_canvas_click(self, event: tk.Event) -> None:
         """Trateaza selectia pieselor si eliminarea perechilor valide."""
+
+        # Blocam interactiunea cu tabla dupa finalizarea partidei
+        if self.session.game_state != STATE_IN_PROGRESS:
+            self.status_var.set(self.session.status_message)
+            return
+
         clicked = self.find_clicked_coord(event.x, event.y)
         if clicked is None:
             return
@@ -288,6 +309,7 @@ class MahjongGUI:
         bevel_outline = "#49544c" if is_removable else "#5d6460"
         thickness = 4
 
+        # Unim marginea de jos si cea din stanga intr-un singur poligon cand ambele sunt libere
         if show_bottom and show_left:
             points = [
                 x1 - thickness,
@@ -365,15 +387,23 @@ class MahjongGUI:
         )
 
     def _sync_controls_state(self) -> None:
-        """Sincronizeaza starea butoanelor Undo si Shuffle cu sesiunea curenta."""
+        """Sincronizeaza starea butoanelor cu starea jocului si sesiunea curenta."""
+        is_playing = self.session.game_state == STATE_IN_PROGRESS
+
+        # Actiunile care modifica tabla sau ofera indicii sunt active doar in desfasurare
         if hasattr(self, "undo_btn"):
-            self.undo_btn.config(
-                state=tk.NORMAL if self.session.history else tk.DISABLED
-            )
+            can_undo = is_playing and bool(self.session.history)
+            self.undo_btn.config(state=tk.NORMAL if can_undo else tk.DISABLED)
+
         if hasattr(self, "shuffle_btn"):
             self.shuffle_btn.config(
-                state=tk.NORMAL if self.session.is_stalled() else tk.DISABLED
+                state=tk.NORMAL if self.session.can_shuffle() else tk.DISABLED
             )
+
+        # Dezactivam Hint cand partida nu e activa sau cand nu mai sunt indicii ramase
+        if hasattr(self, "hint_btn"):
+            can_hint = is_playing and self.session.hints_remaining > 0
+            self.hint_btn.config(state=tk.NORMAL if can_hint else tk.DISABLED)
 
     def redraw(self) -> None:
         """Sterge si redeseneaza toate piesele de pe tabla in ordinea straturilor."""
@@ -381,6 +411,8 @@ class MahjongGUI:
         self.canvas.delete("all")
 
         removable_set = set(self.board.get_removable_coords())
+        
+        # Ordonam de jos in sus si de la dreapta la stanga pentru suprapunerea corecta a straturilor
         ordered_coords = sorted(
             self.board.tiles_by_coord.keys(),
             key=lambda c: (c[0], c[1], -c[2]),
@@ -393,6 +425,7 @@ class MahjongGUI:
             is_selected = coord == self.selected_coord
             is_removable = coord in removable_set
 
+            # Prioritate vizuala: selectie > indiciu > piesa libera > piesa blocata
             fill_color = "#fffdf7" if is_removable else "#d8d4c8"
             if is_selected:
                 outline_color = "#e67e22"
