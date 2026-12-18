@@ -136,6 +136,23 @@ class MahjongGUI:
         )
         self.shuffle_btn.pack(side=tk.LEFT, padx=6)
 
+        # Buton Hint aliniat vizual cu celelalte butoane din bara de controale
+        hint_img, hint_text = self._load_button_icon("hint.png", "Hint")
+        self.icons["hint"] = hint_img
+        self.hint_btn = tk.Button(
+            controls_frame,
+            text=hint_text,
+            image=hint_img if hint_img is not None else "",
+            compound=tk.LEFT if hint_img is not None else tk.NONE,
+            command=self.show_hint,
+            padx=8,
+            pady=4,
+        )
+        self.hint_btn.pack(side=tk.LEFT, padx=6)
+
+        # Perechea evidentiata temporar de butonul Hint
+        self.hinted_coords: set[Coord] = set()
+
         # Canvas de 780 x 560 pentru incadrare mai aerisita sus si jos
         self.canvas = tk.Canvas(
             self.root,
@@ -148,6 +165,12 @@ class MahjongGUI:
 
         # Leg clicul stanga de metoda care identifica piesa apasata
         self.canvas.bind("<Button-1>", self.on_canvas_click)
+
+        # Salvam limitele initiale ale straturilor ca piesele sa nu se mute la eliminare
+        self.initial_layer_bounds: dict[int, tuple[int, int, int, int]] = {}
+        layers = {c[0] for c in self.board.tiles_by_coord}
+        for layer in layers:
+            self.initial_layer_bounds[layer] = self._layer_bounds(layer)
 
         self.redraw()
 
@@ -183,8 +206,12 @@ class MahjongGUI:
     def coord_to_box(self, coord: Coord) -> tuple[int, int, int, int]:
         """Converteste coordonata (strat, rand, coloana) in dreptunghi pe canvas."""
         layer, row, col = coord
-        base_min_r, base_max_r, base_min_c, base_max_c = self._layer_bounds(0)
-        cur_min_r, cur_max_r, cur_min_c, cur_max_c = self._layer_bounds(layer)
+        base_min_r, base_max_r, base_min_c, base_max_c = self.initial_layer_bounds.get(
+            0, (0, 0, 0, 0)
+        )
+        cur_min_r, cur_max_r, cur_min_c, cur_max_c = self.initial_layer_bounds.get(
+            layer, (0, 0, 0, 0)
+        )
 
         base_cols = max(1, base_max_c - base_min_c + 1)
         base_rows = max(1, base_max_r - base_min_r + 1)
@@ -233,6 +260,8 @@ class MahjongGUI:
         clicked = self.find_clicked_coord(event.x, event.y)
         if clicked is None:
             return
+
+        self.hinted_coords.clear()
 
         # Piesele blocate nu pot fi selectate
         if not self.board.is_removable(clicked):
@@ -388,6 +417,10 @@ class MahjongGUI:
             if is_selected:
                 outline_color = "#e67e22"
                 outline_width = 3
+            elif coord in self.hinted_coords:
+                outline_color = "#2980b9"
+                outline_width = 3
+                fill_color = "#eef7fc"
             elif is_removable:
                 outline_color = "#1e8449"
                 outline_width = 2
@@ -420,47 +453,42 @@ class MahjongGUI:
             # Folosim valoarea formatata si dimensiuni de font potrivite piesei
             short_suit = self.SUIT_SHORT.get(tile.suit, tile.suit[:3].upper())
             suit_color = self.SUIT_COLORS.get(tile.suit, "#2c3e50")
-            display_value = self._format_tile_value(tile)
             center_x = (x1 + x2) // 2
-            center_y = (y1 + y2) // 2
 
-            # Desenam categoria piesei dessupra centrului
+            # Desenam categoria piesei deasupra centrului
             self.canvas.create_text(
                 center_x,
-                center_y - 6,
+                y1 + 21,
                 text=short_suit,
                 font=("Segoe UI", 8, "bold"),
                 fill=suit_color,
             )
 
-            # Desenam valoarea piesei sub categorie
-            self.canvas.create_text(
-                center_x,
-                center_y + 11,
-                text=display_value,
-                font=("Segoe UI", 12, "bold"),
-                fill="#111111",
-            )
+            # Desenam marcajul discret si valoarea piesei
+            self._draw_tile_artwork(tile, x1, y1, x2, y2, suit_color)
 
     def undo_move(self) -> None:
         """Revine cu o mutare inapoi, daca exista istoric."""
-        # Verificam daca mai exista stari salvate in istoric
         if not self.history:
             self.status_var.set("Nu exista mutari de anulat")
             return
 
-        # Restauram ultima stare a tablei, resetam selectia si verificam mutarile
         self.board.tiles_by_coord = self.history.pop()
         self.selected_coord = None
+        self.hinted_coords.clear()
         self._update_stalemate_status("Mutare anulata.")
         self.redraw()
         self.canvas.update_idletasks()
 
     def restart_game(self) -> None:
         """Reseteaza tabla la o configuratie noua de 144 de piese."""
-        # Reinitializam tabla, selectia si istoricul de mutari
         self.board = Board.create_default()
+        self.initial_layer_bounds = {
+            layer: self._layer_bounds(layer)
+            for layer in {c[0] for c in self.board.tiles_by_coord}
+        }
         self.selected_coord = None
+        self.hinted_coords.clear()
         self.history.clear()
         self.status_var.set("Joc repornit. Selecteaza doua piese libere compatibile")
         self.redraw()
@@ -491,14 +519,11 @@ class MahjongGUI:
             self.status_var.set("Nu sunt suficiente piese pentru Shuffle")
             return
 
-        # Dupa Shuffle, starea tablei se schimba; resetam istoricul pana la urmatoarea eliminare
         self.history.clear()
 
-        # Nu adaugam in self.history: Undo ramane destinat exclusiv eliminarii de perechi
         original_tiles = list(self.board.tiles_by_coord.values())
         shuffled_tiles = original_tiles[:]
 
-        # Incercam mai multe amestecari pentru a obtine cel putin o mutare valida
         for _ in range(25):
             random.shuffle(shuffled_tiles)
             self.board.tiles_by_coord = dict(zip(coords, shuffled_tiles))
@@ -506,6 +531,7 @@ class MahjongGUI:
                 break
 
         self.selected_coord = None
+        self.hinted_coords.clear()
         self._update_stalemate_status("Piese amestacate!")
         self.redraw()
         self.canvas.update_idletasks()
@@ -521,3 +547,53 @@ class MahjongGUI:
             except tk.TclError:
                 pass
         return None, fallback_text
+
+    def _draw_tile_artwork(
+        self,
+        tile: Tile,
+        x1: int,
+        y1: int,
+        x2: int,
+        y2: int,
+        suit_color: str,
+    ) -> None:
+        """Deseneaza un marcaj discret in colt si valoarea clara in centrul piesei."""
+        display_value = self._format_tile_value(tile)
+        center_x = (x1 + x2) // 2
+        center_y = (y1 + y2) // 2 + 8
+
+        # Bulina mica discreta in coltul din dreapta-sus pentru recunoastere rapida
+        self.canvas.create_oval(
+            x2 - 12,
+            y1 + 7,
+            x2 - 6,
+            y1 + 13,
+            fill=suit_color,
+            outline="",
+        )
+
+        # Valoarea principala, libera si usor de citit
+        self.canvas.create_text(
+            center_x,
+            center_y,
+            text=display_value,
+            font=("Segoe UI", 12, "bold"),
+            fill="#111111",
+        )
+
+    def show_hint(self) -> None:
+        """Evidentiaza prima pereche libera compatibila gasita pe tabla."""
+        removable = self.board.get_removable_coords()
+        for i, coord_a in enumerate(removable):
+            for coord_b in removable[i + 1 :]:
+                if self.board.can_match_pair(coord_a, coord_b):
+                    self.hinted_coords = {coord_a, coord_b}
+                    self.status_var.set(
+                        "Indiciu: perechea compatibila este evidentiata cu albastru"
+                    )
+                    self.redraw()
+                    return
+
+        self.hinted_coords.clear()
+        self._update_stalemate_status("")
+        self.redraw()
