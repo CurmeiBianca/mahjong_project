@@ -107,6 +107,32 @@ class MahjongGUI:
         )
         timer_label.pack()
 
+        # Indicator constant pentru hint-urile si shuffle-urile ramase in runda curenta
+        self.resources_var = tk.StringVar(value=self._format_resources_text())
+        resources_label = tk.Label(
+            self.root,
+            textvariable=self.resources_var,
+            font=("Segoe UI", 9, "bold"),
+            pady=1,
+        )
+        resources_label.pack()
+
+        # Indicator discret cu punctele acordate si penalizarile aferente actiunilor 
+        rules_text = (
+            f"Pereche: +{GameSession.PAIR_POINTS}  |  "
+            f"Hint: -{GameSession.HINT_PENALTY}  |  "
+            f"Shuffle: -{GameSession.SHUFFLE_PENALTY}  |  "
+            f"Undo: -{GameSession.PAIR_POINTS} (min. 0)"
+        )
+        rules_label = tk.Label(
+            self.root,
+            text=rules_text,
+            font=("Segoe UI", 9),
+            fg="#444444",
+            pady=2,
+        )
+        rules_label.pack()
+
         self._timer_after_id: str | None = None
 
         # Bara de controale pentru actiunile de joc (Undo / Restart / Shuffle / Hint)
@@ -415,6 +441,18 @@ class MahjongGUI:
             fill="#111111",
         )
 
+    def _format_resources_text(self) -> str:
+        """Formateaza numarul de hint-uri si shuffle-uri ramase din sesiunea curenta."""
+        return (
+            f"Hint-uri: {self.session.hints_remaining}/{self.session.max_hints}  |  "
+            f"Shuffle-uri: {self.session.shuffles_remaining}/{self.session.max_shuffles}"
+        )
+
+    def _sync_resources_display(self) -> None:
+        """Actualizeaza eticheta cu hint-urile si shuffle-urile ramase."""
+        if hasattr(self, "resources_var"):
+            self.resources_var.set(self._format_resources_text())
+
     def _sync_score_display(self) -> None:
         """Actualizeaza eticheta de scor din interfata."""
         if hasattr(self, "score_var"):
@@ -463,7 +501,7 @@ class MahjongGUI:
         """Sincronizeaza starea butoanelor cu starea jocului si sesiunea curenta."""
         is_playing = self.session.game_state == STATE_IN_PROGRESS
 
-        # Actiunile care modifica tabla sau ofera indicii sunt active doar in desfasurare
+        # Lasam Undo disponibil in runda activa daca exista istoric; lipsa scorului e tratata la apasare
         if hasattr(self, "undo_btn"):
             can_undo = is_playing and bool(self.session.history)
             self.undo_btn.config(state=tk.NORMAL if can_undo else tk.DISABLED)
@@ -473,7 +511,7 @@ class MahjongGUI:
                 state=tk.NORMAL if self.session.can_shuffle() else tk.DISABLED
             )
 
-        # Dezactivam Hint cand partida nu e activa sau cand nu mai sunt indicii ramase
+        # Lasam Hint disponibil in runda activa daca mai exista indicii; lipsa scorului e tratata la apasare
         if hasattr(self, "hint_btn"):
             can_hint = is_playing and self.session.hints_remaining > 0
             self.hint_btn.config(state=tk.NORMAL if can_hint else tk.DISABLED)
@@ -483,6 +521,7 @@ class MahjongGUI:
         self._sync_controls_state()
         self._sync_score_display()
         self._sync_timer_display()
+        self._sync_resources_display()
         self.canvas.delete("all")
 
         removable_set = set(self.board.get_removable_coords())

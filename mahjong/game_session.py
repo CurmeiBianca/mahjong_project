@@ -67,6 +67,12 @@ class GameSession:
         self.game_state = STATE_IN_PROGRESS
         self.status_message = "Joc repornit. Selecteaza doua piese libere compatibile"
 
+    def can_afford(self, delta: int) -> bool:
+        """Verifica daca o modificare de scor (pozitiva sau negativa) pastreaza scorul >= 0."""
+        if delta >= 0:
+            return True
+        return (self.score + delta) >= 0
+
     def _adjust_score(self, delta: int) -> None:
         """Modifica scorul fara a permite valori negative."""
         self.score = max(0, self.score + delta)
@@ -112,6 +118,7 @@ class GameSession:
             self.game_state == STATE_IN_PROGRESS
             and self.shuffles_remaining > 0
             and self.is_stalled()
+            and self.can_afford(-self.SHUFFLE_PENALTY)
         )
 
     def remove_pair(self, first_coord: Coord, second_coord: Coord) -> bool:
@@ -144,6 +151,11 @@ class GameSession:
             self.status_message = "Nu exista mutari de anulat"
             return False
 
+        # Blocam Undo daca scaderea punctelor ar duce scorul sub 0
+        if not self.can_afford(-self.PAIR_POINTS):
+            self.status_message = "Scor insuficient pentru Undo"
+            return False
+
         # Revenim la configuratia anterioara si scadem punctele acordate pe perechea anulata
         self.board.tiles_by_coord = self.history.pop()
         self.hinted_coords.clear()
@@ -162,6 +174,11 @@ class GameSession:
         coords = list(self.board.tiles_by_coord.keys())
         if len(coords) < 2:
             self.status_message = "Nu sunt suficiente piese pentru Shuffle"
+            return False
+
+        # Blocam Shuffle daca penalizarea ar duce scorul sub 0
+        if not self.can_afford(-self.SHUFFLE_PENALTY):
+            self.status_message = "Scor insuficient pentru Shuffle"
             return False
 
         # Consumam o incercare si golim istoricul pentru ca pozitiile s-au schimbat
@@ -200,6 +217,11 @@ class GameSession:
         for i, coord_a in enumerate(removable):
             for coord_b in removable[i + 1 :]:
                 if self.board.can_match_pair(coord_a, coord_b):
+                    # Blocam indiciul daca penalizarea ar duce scorul sub 0
+                    if not self.can_afford(-self.HINT_PENALTY):
+                        self.status_message = "Scor insuficient pentru Hint"
+                        return False
+
                     self.hints_remaining -= 1
 
                     # Aplicam penalizarea pentru folosirea unui indiciu
