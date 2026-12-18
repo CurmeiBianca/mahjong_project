@@ -190,7 +190,7 @@ class MahjongGUI:
         self._schedule_timer_tick()
 
         # Anulam timer-ul la distrugerea ferestrei pentru a evita apeluri post-inchidere
-        self.root.bind("<Destroy", self._on_root_destroy, add="+")
+        self.root.bind("<Destroy>", self._on_root_destroy, add="+")
 
     @property
     def board(self) -> Board:
