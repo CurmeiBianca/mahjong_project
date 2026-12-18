@@ -95,6 +95,20 @@ class MahjongGUI:
         )
         score_label.pack()
 
+        # Cronometru vizibil al rundei (MM:SS), actualizat la fiecare secunda activa
+        self.timer_var = tk.StringVar(
+            value=f"Timp: {GameSession.format_time(self.session.elapsed_seconds)}"
+        )
+        timer_label = tk.Label(
+            self.root,
+            textvariable=self.timer_var,
+            font=("Segoe UI", 10),
+            pady=2,
+        )
+        timer_label.pack()
+
+        self._timer_after_id: str | None = None
+
         # Bara de controale pentru actiunile de joc (Undo / Restart / Shuffle / Hint)
         controls_frame = tk.Frame(self.root)
         controls_frame.pack(pady=(0, 4))
@@ -172,6 +186,11 @@ class MahjongGUI:
         self._capture_initial_layer_bounds()
 
         self.redraw()
+
+        self._schedule_timer_tick()
+
+        # Anulam timer-ul la distrugerea ferestrei pentru a evita apeluri post-inchidere
+        self.root.bind("<Destroy", self._on_root_destroy, add="+")
 
     @property
     def board(self) -> Board:
@@ -267,19 +286,19 @@ class MahjongGUI:
         self.session.clear_hint()
 
         if not self.board.is_removable(clicked):
-            self.status_var.set("Piesa este blocata (acoperita sau prinsa lateral).")
+            self.status_var.set("Piesa este blocata (acoperita sau prinsa lateral)")
             self.redraw()
             return
 
         if self.selected_coord is None:
             self.selected_coord = clicked
-            self.status_var.set("Piesa selectata. Alege o pereche libera compatibila.")
+            self.status_var.set("Piesa selectata. Alege o pereche libera compatibila")
             self.redraw()
             return
 
         if self.selected_coord == clicked:
             self.selected_coord = None
-            self.status_var.set("Selectie anulata.")
+            self.status_var.set("Selectie anulata")
             self.redraw()
             return
 
@@ -290,7 +309,7 @@ class MahjongGUI:
         else:
             self.selected_coord = clicked
             self.status_var.set(
-                "Nu formeaza o pereche valida. Am selectat noua piesa."
+                "Nu formeaza o pereche valida. Am selectat noua piesa"
             )
 
         self.redraw()
@@ -401,6 +420,45 @@ class MahjongGUI:
         if hasattr(self, "score_var"):
             self.score_var.set(f"Scor: {self.session.score}")
 
+    def _sync_timer_display(self) -> None:
+        """Actualizeaza eticheta cronometrului din interfata."""
+        if hasattr(self, "timer_var"):
+            formatted = GameSession.format_time(self.session.elapsed_seconds)
+            self.timer_var.set(f"Timp: {formatted}")
+
+    def _schedule_timer_tick(self) -> None:
+        """Programeaza urmatoarea actualizare a cronometrului peste 1 secunda."""
+        if self._timer_after_id is not None:
+            try:
+                self.root.after_cancel(self._timer_after_id)
+            except tk.TclError:
+                pass
+            self._timer_after_id = None
+
+        if self.session.game_state == STATE_IN_PROGRESS:
+            self._timer_after_id = self.root.after(1000, self._on_timer_tick)
+
+    def _on_root_destroy(self, event: tk.Event) -> None:
+        """Opreste callback-ul periodic cand se distruge fereastra principala."""
+        if event.widget is not self.root:
+            return
+        if self._timer_after_id is not None:
+            try:
+                self.root.after_cancel(self._timer_after_id)
+            except tk.TclError:
+                pass
+            self._timer_after_id = None
+
+    def _on_timer_tick(self) -> None:
+        """Incrementeaza cronometrul la fiecare secunda activa si reprograma tick-ul."""
+        self._timer_after_id = None
+        try:
+            if self.session.tick_timer(1):
+                self._sync_timer_display()
+                self._schedule_timer_tick()
+        except tk.TclError:
+            pass
+
     def _sync_controls_state(self) -> None:
         """Sincronizeaza starea butoanelor cu starea jocului si sesiunea curenta."""
         is_playing = self.session.game_state == STATE_IN_PROGRESS
@@ -424,6 +482,7 @@ class MahjongGUI:
         """Sterge si redeseneaza toate piesele de pe tabla in ordinea straturilor."""
         self._sync_controls_state()
         self._sync_score_display()
+        self._sync_timer_display()
         self.canvas.delete("all")
 
         removable_set = set(self.board.get_removable_coords())
@@ -506,6 +565,10 @@ class MahjongGUI:
         self.selected_coord = None
         self.status_var.set(self.session.status_message)
         self.redraw()
+
+        # Repornim cronometrul pentru noua runda dupa resetarea starii
+        self._schedule_timer_tick()
+
         self.canvas.update_idletasks()
 
     def shuffle_tiles(self) -> None:

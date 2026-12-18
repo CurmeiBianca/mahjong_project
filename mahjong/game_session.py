@@ -47,8 +47,11 @@ class GameSession:
         # Scorul curent al rundei, mentinut mereu >= 0
         self.score: int = 0
 
+        # Cronometrul rundei (secunde scurse cat timp partida este in desfasurare)
+        self.elapsed_seconds: int = 0
+
         self.game_state: str = STATE_IN_PROGRESS
-        self.status_message: str = "Selecteaza doua piese libere compatibile."
+        self.status_message: str = "Selecteaza doua piese libere compatibile"
 
     def reset_board(self, board: Board) -> None:
         """Inlocuieste tabla curenta si reseteaza istoricul si indiciile."""
@@ -60,12 +63,31 @@ class GameSession:
         self.shuffles_remaining = self.max_shuffles
         self.hints_remaining = self.max_hints
         self.score = 0
+        self.elapsed_seconds = 0
         self.game_state = STATE_IN_PROGRESS
         self.status_message = "Joc repornit. Selecteaza doua piese libere compatibile"
 
     def _adjust_score(self, delta: int) -> None:
         """Modifica scorul fara a permite valori negative."""
         self.score = max(0, self.score + delta)
+
+    def tick_timer(self, seconds: int = 1) -> bool:
+        """Avanseaza cronometrul doar cat timp partida este in desfasurare."""
+        if self.game_state != STATE_IN_PROGRESS:
+            return False
+        if seconds > 0:
+            self.elapsed_seconds += seconds
+        return True
+
+    @staticmethod
+    def format_time(total_seconds: int) -> str:
+        """Formateaza secundele ca MM:SS (sau HH:MM:SS daca depaseste o ora)."""
+        safe_seconds = max(0, int(total_seconds))
+        hours, remainder = divmod(safe_seconds, 3600)
+        minutes, seconds = divmod(remainder, 60)
+        if hours > 0:
+            return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+        return f"{minutes:02d}:{seconds:02d}"
 
     def clear_hint(self) -> None:
         """Sterge perechea evidentiata temporar de indiciu."""
