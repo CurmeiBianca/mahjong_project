@@ -13,6 +13,8 @@ import tkinter as tk
 from mahjong.board import Board, Coord
 from mahjong.models import Tile
 
+from pathlib import Path
+
 
 class MahjongGUI:
     """Gestioneaza fereastra jocului, desenarea tablei si selectia pieselor.
@@ -87,32 +89,50 @@ class MahjongGUI:
         controls_frame = tk.Frame(self.root)
         controls_frame.pack(pady=(0, 4))
 
+        # Pastram referintele la PhotoImage pe instanta ca sa nu fie sterse de GC
+        self.icons: dict[str, tk.PhotoImage | None] = {}
+
         # Buton Undo (activ doar cand exista cel putin o mutare salvata)
+        undo_img, undo_text = self._load_button_icon("undo.png", "Undo")
+        self.icons["undo"] = undo_img
         self.undo_btn = tk.Button(
             controls_frame,
-            text="Undo",
+            text=undo_text,
+            image=undo_img if undo_img is not None else "",
+            compound=tk.LEFT if undo_img is not None else tk.NONE,
             command=self.undo_move,
             state=tk.DISABLED,
-            width=10,
+            padx=8,
+            pady=4,
         )
         self.undo_btn.pack(side=tk.LEFT, padx=6)
 
         # Buton Restart pentru reinitializarea tablei
+        restart_img, restart_text = self._load_button_icon("restart.png", "Restart")
+        self.icons["restart"] = restart_img
         self.restart_btn = tk.Button(
             controls_frame,
-            text="Restart",
+            text=restart_text,
+            image=restart_img if restart_img is not None else "",
+            compound=tk.LEFT if restart_img is not None else tk.NONE,
             command=self.restart_game,
-            width=10,
+            padx=8,
+            pady=4,
         )
         self.restart_btn.pack(side=tk.LEFT, padx=6)
 
         # Buton Shuffle activ doar cand exista cel putin doua piese si jocul este blocat
+        shuffle_img, shuffle_text = self._load_button_icon("shuffle.png", "Shuffle")
+        self.icons["shuffle"] = shuffle_img
         self.shuffle_btn = tk.Button(
             controls_frame,
-            text="Shuffle",
+            text=shuffle_text,
+            image=shuffle_img if shuffle_img is not None else "",
+            compound=tk.LEFT if shuffle_img is not None else tk.NONE,
             command=self.shuffle_tiles,
             state=tk.DISABLED,
-            width=10,
+            padx=8,
+            pady=4,
         )
         self.shuffle_btn.pack(side=tk.LEFT, padx=6)
 
@@ -489,3 +509,15 @@ class MahjongGUI:
         self._update_stalemate_status("Piese amestacate!")
         self.redraw()
         self.canvas.update_idletasks()
+
+    def _load_button_icon(
+            self, filename: str, fallback_text: str
+    ) -> tuple[tk.PhotoImage | None, str]:
+        """Incarca o iconita PNG din mahjong/assets/icons, cu fallback la text."""
+        icon_path = Path(__file__).resolve().parent / "assets" / "icons" / filename
+        if icon_path.exists():
+            try:
+                return tk.PhotoImage(file=str(icon_path)), fallback_text
+            except tk.TclError:
+                pass
+        return None, fallback_text
