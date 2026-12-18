@@ -20,6 +20,11 @@ class GameSession:
     DEFAULT_MAX_SHUFFLES = 2
     DEFAULT_MAX_HINTS = 5
 
+    # Punctaj si penalizari pentru actiunile jucatorului
+    PAIR_POINTS = 100
+    HINT_PENALTY = 20
+    SHUFFLE_PENALTY = 50
+
     def __init__(
         self, 
         board: Board, 
@@ -39,6 +44,9 @@ class GameSession:
         self.max_hints: int = max(0, max_hints)
         self.hints_remaining: int = self.max_hints
 
+        # Scorul curent al rundei, mentinut mereu >= 0
+        self.score: int = 0
+
         self.game_state: str = STATE_IN_PROGRESS
         self.status_message: str = "Selecteaza doua piese libere compatibile."
 
@@ -51,8 +59,13 @@ class GameSession:
         # Reinitializam contorul de Shuffle si starea pentru o partida noua
         self.shuffles_remaining = self.max_shuffles
         self.hints_remaining = self.max_hints
+        self.score = 0
         self.game_state = STATE_IN_PROGRESS
         self.status_message = "Joc repornit. Selecteaza doua piese libere compatibile"
+
+    def _adjust_score(self, delta: int) -> None:
+        """Modifica scorul fara a permite valori negative."""
+        self.score = max(0, self.score + delta)
 
     def clear_hint(self) -> None:
         """Sterge perechea evidentiata temporar de indiciu."""
@@ -92,6 +105,10 @@ class GameSession:
         del self.board.tiles_by_coord[first_coord]
         del self.board.tiles_by_coord[second_coord]
         self.hinted_coords.clear()
+
+        # Recompensam eliminarea unei perechi valide
+        self._adjust_score(self.PAIR_POINTS)
+
         self.refresh_game_state("Pereche eliminata!")
         return True
 
@@ -105,9 +122,11 @@ class GameSession:
             self.status_message = "Nu exista mutari de anulat"
             return False
 
+        # Revenim la configuratia anterioara si scadem punctele acordate pe perechea anulata
         self.board.tiles_by_coord = self.history.pop()
         self.hinted_coords.clear()
-        self.refresh_game_state("Mutare anulata.")
+        self._adjust_score(-self.PAIR_POINTS)
+        self.refresh_game_state("Mutare anulata")
         return True
 
     def shuffle(self, attempts: int = 25) -> bool:
@@ -125,6 +144,10 @@ class GameSession:
 
         # Consumam o incercare si golim istoricul pentru ca pozitiile s-au schimbat
         self.shuffles_remaining -= 1
+
+        # Aplicam penalizarea pentru folosirea unui Shuffle
+        self._adjust_score(-self.SHUFFLE_PENALTY)
+
         self.history.clear()
         shuffled_tiles = list(self.board.tiles_by_coord.values())
 
@@ -156,6 +179,10 @@ class GameSession:
             for coord_b in removable[i + 1 :]:
                 if self.board.can_match_pair(coord_a, coord_b):
                     self.hints_remaining -= 1
+
+                    # Aplicam penalizarea pentru folosirea unui indiciu
+                    self._adjust_score(-self.HINT_PENALTY)
+
                     self.hinted_coords = {coord_a, coord_b}
                     self.status_message = (
                         f"Indiciu: perechea compatibila este evidentiata cu albastru "

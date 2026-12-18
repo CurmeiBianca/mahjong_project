@@ -85,6 +85,16 @@ class MahjongGUI:
         )
         status_label.pack()
 
+        # Indicator vizibil pentru scorul curent al rundei
+        self.score_var = tk.StringVar(value=f"Scor: {self.session.score}")
+        score_label = tk.Label(
+            self.root,
+            textvariable=self.score_var,
+            font=("Segoe UI", 10, "bold"),
+            pady=2,
+        )
+        score_label.pack()
+
         # Bara de controale pentru actiunile de joc (Undo / Restart / Shuffle / Hint)
         controls_frame = tk.Frame(self.root)
         controls_frame.pack(pady=(0, 4))
@@ -386,6 +396,11 @@ class MahjongGUI:
             fill="#111111",
         )
 
+    def _sync_score_display(self) -> None:
+        """Actualizeaza eticheta de scor din interfata."""
+        if hasattr(self, "score_var"):
+            self.score_var.set(f"Scor: {self.session.score}")
+
     def _sync_controls_state(self) -> None:
         """Sincronizeaza starea butoanelor cu starea jocului si sesiunea curenta."""
         is_playing = self.session.game_state == STATE_IN_PROGRESS
@@ -408,10 +423,11 @@ class MahjongGUI:
     def redraw(self) -> None:
         """Sterge si redeseneaza toate piesele de pe tabla in ordinea straturilor."""
         self._sync_controls_state()
+        self._sync_score_display()
         self.canvas.delete("all")
 
         removable_set = set(self.board.get_removable_coords())
-        
+
         # Ordonam de jos in sus si de la dreapta la stanga pentru suprapunerea corecta a straturilor
         ordered_coords = sorted(
             self.board.tiles_by_coord.keys(),
