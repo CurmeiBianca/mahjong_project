@@ -1,4 +1,4 @@
-"""Modelul unei piese de Mahjong si generarea setului amestecat (Faza 1)."""
+"""Modelul unei piese de Mahjong si generarea setului amestecat."""
 
 from __future__ import annotations
 

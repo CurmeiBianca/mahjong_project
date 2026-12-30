@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import tkinter as tk
 
@@ -13,6 +14,7 @@ from mahjong.game_session import (
     STATE_VICTORY,
 )
 from mahjong.models import Tile
+from mahjong.persistence import load_game_session, save_game_session
 
 
 class MahjongGUI:
@@ -34,7 +36,7 @@ class MahjongGUI:
     LAYER_OFFSET_X = 6
     LAYER_OFFSET_Y = -6
 
-    # Centrare mai aerisita pe canvas-ul de 780 x 560 pornind de la baza L0 (10 x 8 piese)
+    # Centrare mai aerisita pe canvas-ul de 780 x 530 pornind de la baza L0 (10 x 8 piese)
     BOARD_PAD_X = 120
     BOARD_PAD_Y = 54
 
@@ -137,7 +139,7 @@ class MahjongGUI:
 
         # Bara de controale pentru actiunile de joc (Undo / Restart / Shuffle / Hint)
         controls_frame = tk.Frame(self.root)
-        controls_frame.pack(pady=(0, 4))
+        controls_frame.pack(pady=(0, 2))
 
         # Pastram referintele la PhotoImage pe instanta ca sa nu fie sterse de GC
         self.icons: dict[str, tk.PhotoImage | None] = {}
@@ -196,11 +198,33 @@ class MahjongGUI:
         )
         self.hint_btn.pack(side=tk.LEFT, padx=6)
 
+        # Rand dedicat pentru gestionarea sesiunii salvate pe disc (Save / Load)
+        session_frame = tk.Frame(self.root)
+        session_frame.pack(pady=(0, 4))
+
+        self.save_btn = tk.Button(
+            session_frame,
+            text="Save",
+            command=self.save_game,
+            padx=8,
+            pady=3,
+        )
+        self.save_btn.pack(side=tk.LEFT, padx=6)
+
+        self.load_btn = tk.Button(
+            session_frame,
+            text="Load",
+            command=self.load_game,
+            padx=8,
+            pady=3,
+        )
+        self.load_btn.pack(side=tk.LEFT, padx=6)
+
         # Canvas principal unde se deseneaza tabla pe straturi
         self.canvas = tk.Canvas(
             self.root,
             width=780,
-            height=560,
+            height=530,
             bg="#1f4e3d",
             highlightthickness=0,
         )
@@ -635,3 +659,37 @@ class MahjongGUI:
         self.session.request_hint()
         self.status_var.set(self.session.status_message)
         self.redraw()
+
+    def apply_session(self, session: GameSession) -> None:
+        """Inlocuieste sesiunea activa si sincronizeaza limitele straturilor si interfata."""
+        self.session = session
+        self.selected_coord = None
+        self._capture_initial_layer_bounds()
+        self.status_var.set(self.session.status_message)
+        self.redraw()
+        self._schedule_timer_tick()
+        self.canvas.update_idletasks()
+
+    def save_game(self) -> None:
+        """Salveaza starea sesiunii curente pe disc in format JSON."""
+        try:
+            saved_path = save_game_session(self.session)
+        except OSError as exc:
+            self.status_var.set(f"Eroare la salvare: {exc}")
+            return
+
+        self.status_var.set(f"Partida a fost salvata in {saved_path}")
+
+    def load_game(self) -> None:
+        """Incarca o partida salvata si actualizeaza tabla si interfata."""
+        try:
+            loaded_session = load_game_session()
+        except FileNotFoundError:
+            self.status_var.set("Nu exista nicio partida salvata")
+            return
+        except (OSError, json.JSONDecodeError, KeyError, ValueError) as exc:
+            self.status_var.set(f"Nu am putut incarca salvarea: {exc}")
+            return
+
+        self.apply_session(loaded_session)
+        self.status_var.set(f"Partida incarcata - {self.session.status_message}")

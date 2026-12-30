@@ -1,4 +1,4 @@
-"""Tabla de joc pe straturi si regulile de eliminare a pieselor (Faza 1)."""
+"""Tabla de joc pe straturi si regulile de eliminare a pieselor."""
 
 from __future__ import annotations
 
@@ -92,7 +92,7 @@ class Board:
 
 
 if __name__ == "__main__":
-    # Rulez pt a testa Faza 1 (doar la executia directa a fisierului)
+    # Rulez pt a testa tabla initiala (doar la executia directa a fisierului)
     test_board = Board.create_default(seed=42)
     removable = test_board.get_removable_coords()
     print("Total piese pe tabla:", len(test_board.tiles_by_coord))
